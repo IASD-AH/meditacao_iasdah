@@ -389,6 +389,11 @@ function criarCliente(versaoForcada) {
         // isso não chega: "auth timeout" / "Waiting failed: 30000ms
         // exceeded" (run de 2026-11-26 17:10 UTC).
         authTimeoutMs: 120000,
+        // Se o WhatsApp detetar "aberto noutra janela" DEPOIS do ready,
+        // assumir a sessão aqui. (Antes do ready quem trata é o
+        // vigiarEcraOutraJanela — esta opção só atua após a injeção.)
+        takeoverOnConflict: true,
+        takeoverTimeoutMs: 0,
         puppeteer: {
             headless: true,
             args: [
@@ -529,6 +534,56 @@ async function diagnosticarPagina(client) {
     }
 }
 
+// ------------------------------------------------------------
+// ECRÃ "WHATSAPP ABERTO NOUTRA JANELA" DURANTE O ARRANQUE
+// ------------------------------------------------------------
+// O perfil restaurado traz o estado de "separador ativo" da execução que o
+// guardou; o WhatsApp Web julga então que está aberto noutra janela e pára
+// num diálogo com os botões "Fechar" + "Iniciar sessão nova" (pt) /
+// "Close" + "Use here" (en). Ninguém clica, a injeção esgota o
+// authTimeoutMs e a tentativa falha (runs de 2026-11-28 tentativa 1 e
+// 2026-11-29 todas as tentativas). Aqui clica-se no botão de assumir a
+// sessão — só quando está ao lado de um "Fechar"/"Close", para nunca
+// carregar num botão parecido de outro ecrã.
+const BOTAO_ASSUMIR_RE = /^(use here|usar aqui|iniciar sess[aã]o nova|iniciar nova sess[aã]o)$/i;
+const BOTAO_FECHAR_RE = /^(close|fechar)$/i;
+
+function vigiarEcraOutraJanela(client) {
+    let ocupado = false;
+    let cliques = 0;
+    const intervalo = setInterval(async () => {
+        const page = client.pupPage;
+        if (ocupado || !page || page.isClosed() || cliques >= 5) return;
+        ocupado = true;
+        try {
+            const rotulo = await Promise.race([
+                page.evaluate((assumirSrc, fecharSrc) => {
+                    const assumirRe = new RegExp(assumirSrc, 'i');
+                    const fecharRe = new RegExp(fecharSrc, 'i');
+                    if (document.querySelector('#pane-side')) return null;
+                    const botoes = Array.from(document.querySelectorAll('button, [role="button"]'));
+                    const rotuloDe = (b) => (b.innerText || b.getAttribute('aria-label') || '').trim();
+                    if (!botoes.some((b) => fecharRe.test(rotuloDe(b)))) return null;
+                    const alvo = botoes.find((b) => assumirRe.test(rotuloDe(b)));
+                    if (!alvo) return null;
+                    alvo.click();
+                    return rotuloDe(alvo);
+                }, BOTAO_ASSUMIR_RE.source, BOTAO_FECHAR_RE.source),
+                new Promise((resolve) => setTimeout(() => resolve(null), 5000))
+            ]);
+            if (rotulo) {
+                cliques++;
+                console.log(`Ecrã "WhatsApp aberto noutra janela" detetado — clicado "${rotulo}" para assumir a sessão.`);
+            }
+        } catch (_) {
+            // Página a navegar/recarregar: tenta-se no próximo ciclo.
+        } finally {
+            ocupado = false;
+        }
+    }, 3000);
+    return () => clearInterval(intervalo);
+}
+
 const MAX_TENTATIVAS_INIT = 3;
 // 90s era curto para restaurar um perfil de ~55 MB (IndexedDB ~24 MB) num
 // runner partilhado. O watchdog é reiniciado a cada sinal de progresso
@@ -565,6 +620,7 @@ function autenticar() {
                     }
                 };
 
+                const pararVigia = vigiarEcraOutraJanela(client);
                 const resultado = await new Promise((resolve) => {
                     let watchdog = setTimeout(() => resolve('timeout'), TEMPO_WATCHDOG_INIT);
                     const rearmarWatchdog = () => {
@@ -668,6 +724,7 @@ function autenticar() {
                 });
 
                 abortarTentativaAtual = null;
+                pararVigia();
 
                 if (resultado === 'ready') {
                     console.log(`✅ WhatsApp autenticado (tentativa ${tentativa}/${MAX_TENTATIVAS_INIT}).`);
