@@ -21,6 +21,9 @@ const INVALID_MARKER = './whatsapp_auth/.invalido';
 // e por isso não distingue uma sessão fresca de uma sessão antiga — o
 // workflow usa o .session_fresh para decidir se guarda a sessão.
 const FRESH_MARKER = './.session_fresh';
+// Escrito quando a primeira mensagem sai para o grupo. O workflow guarda-o
+// como artefacto do dia para impedir repetições (ver publicacao_diaria.py).
+const PUBLICADO_MARKER = './publicado_whatsapp.txt';
 
 // ------------------------------------------------------------
 // REDE DE SEGURANÇA GLOBAL
@@ -896,6 +899,9 @@ async function executarEnvio(client) {
                 }
             }
 
+            if (enviado) {
+                fs.writeFileSync(PUBLICADO_MARKER, new Date().toISOString() + '\n');
+            }
             resultados.push({ numero, enviado, erro: ultimoErro });
 
             if (i < mensagens.length - 1) {

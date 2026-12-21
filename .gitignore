@@ -23,3 +23,6 @@ __pycache__/
 # Imagens do versículo geradas no CI/localmente
 versiculo_do_dia.jpg
 versiculo_teste.jpg
+
+# Marcadores "já publicado hoje" (ver publicacao_diaria.py)
+publicado_*.txt

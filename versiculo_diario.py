@@ -215,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     # para --dry-run e para os testes das funções puras acima.
     if not args.dry_run:
         from meditacao_iasdah import send_admin_alert, send_telegram_message
+        from publicacao_diaria import marcar_publicado, telegram_ja_publicado
 
     try:
         versiculos = carregar_versiculos(FICHEIRO_VERSICULOS)
@@ -268,6 +269,12 @@ def main(argv: list[str] | None = None) -> int:
     if not imagem:
         falhas.append("A imagem de partilha não foi gerada (ver logs).")
 
+    if telegram_ja_publicado():
+        print("Telegram já publicado hoje; nada é reenviado para o canal.")
+        if falhas:
+            send_admin_alert("Falha no bot do versículo diário", "\n".join(falhas))
+        return 0  # o WhatsApp ainda corre
+
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
@@ -280,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     for tentativa in range(1, MAX_TENTATIVAS + 1):
         texto_ok, erro = send_telegram_message(msg_tg, token, chat_id)
         if texto_ok:
+            marcar_publicado("telegram")
             break
         # O erro do requests inclui o URL, que contém o token do bot.
         ultimo_erro = (erro or "").replace(token, "***")
@@ -291,7 +299,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if imagem:
         ok_img, erro_img = enviar_foto_telegram(token, chat_id, imagem)
-        if not ok_img:
+        if ok_img:
+            marcar_publicado("telegram")
+        else:
             falhas.append(f"Envio da imagem para o canal Telegram falhou: {erro_img}")
 
     if falhas:
