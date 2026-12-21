@@ -10,6 +10,8 @@ esse ficheiro como artefacto, mesmo que o resto da execução falhe.
 Uso no workflow (só biblioteca padrão; corre antes do pip install):
     python publicacao_diaria.py meditacao|versiculo
 Escreve em GITHUB_OUTPUT: dia, telegram, whatsapp e algum ("true" = por publicar).
+Execuções agendadas pelo GitHub só publicam dentro de JANELAS: chegam com horas de
+atraso e, de madrugada, ocupariam o lugar da publicação à hora certa.
 Se a API não responder, sai com erro: antes não publicar do que repetir.
 """
 from __future__ import annotations
@@ -29,12 +31,23 @@ from zoneinfo import ZoneInfo
 FUSO = ZoneInfo("Europe/Lisbon")
 CONTEUDOS = ("meditacao", "versiculo")
 CANAIS = ("telegram", "whatsapp")
+# Início (inclusive) e fim (exclusive), na hora local indicada.
+JANELAS = {
+    "meditacao": (ZoneInfo("Atlantic/Azores"), datetime.time(7, 13), datetime.time(21, 0)),
+    "versiculo": (FUSO, datetime.time(14, 0), datetime.time(22, 0)),
+}
 MAX_TENTATIVAS = 3
 ESPERA_ENTRE_TENTATIVAS_S = 5
 
 
 def nome_marcador(conteudo: str, canal: str, dia: datetime.date) -> str:
     return f"publicado-{conteudo}-{canal}-{dia.isoformat()}"
+
+
+def dentro_da_janela(conteudo: str, agora: datetime.datetime) -> bool:
+    """`agora` tem de incluir fuso horário."""
+    fuso, inicio, fim = JANELAS[conteudo]
+    return inicio <= agora.astimezone(fuso).time() < fim
 
 
 def marcar_publicado(canal: str, pasta: Path = Path(".")) -> None:
@@ -74,12 +87,27 @@ def canais_por_publicar(conteudo: str, dia: datetime.date,
     return {canal: not existe(nome_marcador(conteudo, canal, dia)) for canal in CANAIS}
 
 
+def escrever_saidas(dia: datetime.date, pendentes: dict[str, bool]) -> None:
+    saidas = {"dia": dia.isoformat(), "algum": any(pendentes.values()), **pendentes}
+    destino = os.getenv("GITHUB_OUTPUT")
+    if destino:
+        with open(destino, "a", encoding="utf-8") as f:
+            f.writelines(f"{chave}={str(valor).lower()}\n" for chave, valor in saidas.items())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("conteudo", choices=CONTEUDOS)
     args = parser.parse_args(argv)
 
-    dia = datetime.datetime.now(FUSO).date()
+    agora = datetime.datetime.now(FUSO)
+    dia = agora.date()
+    if os.getenv("GITHUB_EVENT_NAME") == "schedule" and not dentro_da_janela(args.conteudo, agora):
+        fuso, inicio, fim = JANELAS[args.conteudo]
+        print(f"::notice::Execução agendada fora da janela {inicio:%H:%M}-{fim:%H:%M} ({fuso.key}); não publica nada.")
+        escrever_saidas(dia, dict.fromkeys(CANAIS, False))
+        return 0
+
     try:
         pendentes = canais_por_publicar(args.conteudo, dia)
     except (OSError, ValueError, KeyError) as e:
@@ -91,11 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     if not any(pendentes.values()):
         print("::notice::A publicação de hoje já foi feita; esta execução não publica nada.")
 
-    saidas = {"dia": dia.isoformat(), "algum": any(pendentes.values()), **pendentes}
-    destino = os.getenv("GITHUB_OUTPUT")
-    if destino:
-        with open(destino, "a", encoding="utf-8") as f:
-            f.writelines(f"{chave}={str(valor).lower()}\n" for chave, valor in saidas.items())
+    escrever_saidas(dia, pendentes)
     return 0
 
 

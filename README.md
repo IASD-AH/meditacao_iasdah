@@ -96,6 +96,7 @@ Uma sessão revogada nunca é guardada por cima da última sessão boa.
 * Cada canal (Telegram, WhatsApp) recebe as meditações e o versículo **no máximo uma vez por dia** (data de Lisboa), seja a execução agendada, manual ou repetida (*Re-run*).
 * Assim que a primeira mensagem sai, o workflow guarda o artefacto `publicado-<conteudo>-<canal>-<AAAA-MM-DD>` (3 dias). A execução seguinte consulta-o e salta o que já foi publicado.
 * Se só um canal falhou por completo (ex.: login no WhatsApp), basta repetir o workflow: só esse canal é publicado. Se um canal recebeu apenas parte das mensagens, conta como publicado e não é repetido.
+* As execuções **agendadas pelo GitHub** só publicam dentro de uma janela: meditações das 07:13 às 21:00 (Açores), versículo das 14:00 às 22:00 (Lisboa). Fora dela terminam sem publicar, para que um arranque atrasado não ocupe o lugar da publicação à hora certa. Execuções manuais e pela API não têm este limite.
 * Se a consulta ao GitHub falhar, nada é publicado e o administrador recebe um alerta.
 * O **pareamento** e os testes manuais do versículo no chat do administrador não são limitados.
 * Para forçar uma repetição, apague o artefacto do dia na página da execução que o criou.

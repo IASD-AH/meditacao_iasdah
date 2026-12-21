@@ -20,12 +20,14 @@ AMBIENTE = {"GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "x"}
 
 class TestPublicacaoDiaria(unittest.TestCase):
 
-    def _correr(self, **mock_existe) -> tuple[int, str]:
+    def _correr(self, evento: str = "workflow_dispatch", na_janela: bool = True,
+                **mock_existe) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as d:
             saida = Path(d) / "out"
             saida.touch()
             with mock.patch.object(pd, "canais_por_publicar", **mock_existe), \
-                    mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(saida)}), \
+                    mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(saida), "GITHUB_EVENT_NAME": evento}), \
+                    mock.patch.object(pd, "dentro_da_janela", return_value=na_janela), \
                     contextlib.redirect_stdout(io.StringIO()):
                 codigo = pd.main(["meditacao"])
             return codigo, saida.read_text(encoding="utf-8")
@@ -45,6 +47,36 @@ class TestPublicacaoDiaria(unittest.TestCase):
         self.assertIn("algum=false\ntelegram=false\nwhatsapp=false\n", saida)
         _, saida = self._correr(return_value={"telegram": False, "whatsapp": True})
         self.assertIn("algum=true\ntelegram=false\nwhatsapp=true\n", saida)
+
+    def test_janela(self) -> None:
+        utc = datetime.timezone.utc
+        for conteudo, instante, esperado in (
+            # Açores: UTC-1 no inverno, UTC+0 no verão.
+            ("meditacao", (2026, 12, 21, 8, 12), False),
+            ("meditacao", (2026, 12, 21, 8, 13), True),
+            ("meditacao", (2026, 12, 21, 21, 59), True),
+            ("meditacao", (2026, 12, 21, 22, 0), False),
+            ("meditacao", (2026, 12, 22, 3, 0), False),
+            ("meditacao", (2027, 7, 1, 7, 12), False),
+            ("meditacao", (2027, 7, 1, 7, 13), True),
+            # Lisboa: UTC+0 no inverno, UTC+1 no verão.
+            ("versiculo", (2027, 1, 5, 13, 59), False),
+            ("versiculo", (2027, 1, 5, 14, 0), True),
+            ("versiculo", (2027, 7, 1, 13, 0), True),
+            ("versiculo", (2027, 1, 6, 2, 0), False),
+        ):
+            with self.subTest(conteudo=conteudo, instante=instante):
+                agora = datetime.datetime(*instante, tzinfo=utc)
+                self.assertIs(pd.dentro_da_janela(conteudo, agora), esperado)
+
+    def test_janela_so_limita_execucoes_agendadas(self) -> None:
+        pendentes = {"telegram": True, "whatsapp": True}
+        for evento, na_janela, algum in (("schedule", False, "false"), ("schedule", True, "true"),
+                                         ("workflow_dispatch", False, "true")):
+            with self.subTest(evento=evento, na_janela=na_janela):
+                codigo, saida = self._correr(evento, na_janela, return_value=pendentes)
+                self.assertEqual(codigo, 0)
+                self.assertIn(f"algum={algum}\ntelegram={algum}\nwhatsapp={algum}\n", saida)
 
     def test_api_indisponivel_nao_publica(self) -> None:
         codigo, saida = self._correr(side_effect=OSError("sem rede"))
