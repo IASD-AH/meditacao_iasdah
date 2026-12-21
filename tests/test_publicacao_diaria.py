@@ -59,10 +59,10 @@ class TestPublicacaoDiaria(unittest.TestCase):
             ("meditacao", (2026, 12, 22, 3, 0), False),
             ("meditacao", (2027, 7, 1, 7, 12), False),
             ("meditacao", (2027, 7, 1, 7, 13), True),
-            # Lisboa: UTC+0 no inverno, UTC+1 no verão.
-            ("versiculo", (2027, 1, 5, 13, 59), False),
-            ("versiculo", (2027, 1, 5, 14, 0), True),
-            ("versiculo", (2027, 7, 1, 13, 0), True),
+            ("versiculo", (2027, 1, 5, 8, 59), False),
+            ("versiculo", (2027, 1, 5, 9, 0), True),
+            ("versiculo", (2027, 7, 1, 7, 59), False),
+            ("versiculo", (2027, 7, 1, 8, 0), True),
             ("versiculo", (2027, 1, 6, 2, 0), False),
         ):
             with self.subTest(conteudo=conteudo, instante=instante):

@@ -1,8 +1,14 @@
 name: Publicar Meditação Diária no Telegram e WhatsApp
 
+# A publicação das 07:13 (Açores) é disparada pelo cron-job.org, via
+# workflow_dispatch. O cron do GitHub arranca com horas de atraso, por isso
+# serve só de reserva: se o dia já foi publicado, não faz nada.
 on:
   schedule:
-    - cron: '27 07 * * *'
+    - cron: '43 7 * * *'
+      timezone: 'Atlantic/Azores'
+    - cron: '43 10 * * *'
+      timezone: 'Atlantic/Azores'
 
   workflow_dispatch:
     inputs:
@@ -171,7 +177,7 @@ jobs:
       # Fase de teste do versículo diário: até ao lançamento
       # (VERSICULOS_DATA_INICIO, por omissão 2027-01-01) envia o versículo do
       # dia só para o chat pessoal do administrador. Depois do lançamento não
-      # faz nada (o versículo passa a sair às 14:00 no seu workflow). Nunca
+      # faz nada (o versículo passa a sair às 08:05 no seu workflow). Nunca
       # falha o job nem toca no payload do WhatsApp das meditações.
       - name: Versículo diário (teste no chat do administrador)
         if: ${{ steps.dia.outputs.telegram == 'true' }}
