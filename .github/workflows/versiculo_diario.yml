@@ -1,13 +1,14 @@
 name: Publicar Versículo Diário no Telegram e WhatsApp
 
-# 14:00 em Lisboa. O cron do GitHub é em UTC e Portugal muda de hora:
-# agenda-se às 13:00 e às 14:00 UTC e o job "horario" deixa passar só a
-# que corresponde às 14:00 de Lisboa nesse dia (13 UTC no verão, 14 UTC
-# no inverno). A decisão usa o cron que disparou, não a hora real, por
-# isso continua certa mesmo quando o GitHub atrasa o arranque.
+# A publicação das 08:05 (Açores) é disparada pelo cron-job.org, via
+# workflow_dispatch. O cron do GitHub arranca com horas de atraso, por isso
+# serve só de reserva: se o dia já foi publicado, não faz nada.
 on:
   schedule:
-    - cron: '11 08 * * *'
+    - cron: '35 8 * * *'
+      timezone: 'Atlantic/Azores'
+    - cron: '35 11 * * *'
+      timezone: 'Atlantic/Azores'
 
   workflow_dispatch:
 
@@ -36,29 +37,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Decidir modo (hora de Lisboa e fase de lançamento)
+      - name: Decidir modo (fase de lançamento)
         id: verificar
         env:
           EVENTO: ${{ github.event_name }}
-          CRON: ${{ github.event.schedule }}
           VERSICULOS_DATA_INICIO: ${{ vars.VERSICULOS_DATA_INICIO }}
         run: |
           FASE=$(python3 versiculo_diario.py --fase)
           echo "Fase: $FASE"
-          if [ "$EVENTO" != "schedule" ]; then
-            if [ "$FASE" = "teste" ]; then MODO=teste; else MODO=publico; fi
+          if [ "$FASE" = "lancado" ]; then
+            MODO=publico
+          elif [ "$EVENTO" = "schedule" ]; then
+            MODO=saltar
           else
-            if [ "$(TZ=Europe/Lisbon date +%z)" = "+0100" ]; then
-              ESPERADO='0 13 * * *'
-            else
-              ESPERADO='0 14 * * *'
-            fi
-            echo "Cron que disparou: '$CRON' | esperado hoje: '$ESPERADO'"
-            if [ "$CRON" = "$ESPERADO" ] && [ "$FASE" = "lancado" ]; then
-              MODO=publico
-            else
-              MODO=saltar
-            fi
+            MODO=teste
           fi
           echo "Modo: $MODO"
           echo "modo=$MODO" >> "$GITHUB_OUTPUT"

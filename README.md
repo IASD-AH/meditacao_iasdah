@@ -34,7 +34,7 @@ Corre inteiramente no **GitHub Actions**, sem servidor próprio. O WhatsApp é c
 | `publicacao_diaria.py` | Python | Impede repetições: verifica, por canal, se a publicação de hoje já saiu. |
 | `alert_failure.py` | Python | Alerta no Telegram pessoal quando um passo do workflow falha. Distingue falha de login de falha de envio. |
 | `.github/workflows/meditacao_diaria.yml` | YAML | Orquestração diária: sessão, dependências, publicação, alertas e gravação da sessão. |
-| `versiculo_diario.py` | Python | Versículo do dia (14:00 de Lisboa): escolhe-o de `dados/versiculos_iasd_ara_5anos.json`, publica no Telegram e cria o payload do WhatsApp. |
+| `versiculo_diario.py` | Python | Versículo do dia (08:05 dos Açores): escolhe-o de `dados/versiculos_iasd_ara_5anos.json`, publica no Telegram e cria o payload do WhatsApp. |
 | `.github/workflows/versiculo_diario.yml` | YAML | Orquestração do versículo diário, com os mesmos secrets e a mesma sessão WhatsApp. |
 | `dados/versiculos_iasd_ara_5anos.json` | JSON | Plano de 5 anos: 1826 versículos ARA (`id`, `referencia`, `texto`, `tema`). |
 | `imagem_versiculo.py` | Python | Imagem do versículo para partilha no Facebook/Instagram: 1080×1350 px (4:5), JPEG, sem hashtags. Pillow. |
@@ -74,9 +74,10 @@ Corre inteiramente no **GitHub Actions**, sem servidor próprio. O WhatsApp é c
 
 Ficheiro: `.github/workflows/meditacao_diaria.yml`.
 
-* **Agendamento:** `cron: '13 0 * * *'` (00:13 UTC). O scheduler do GitHub não tem SLA e as execuções costumam arrancar várias horas depois.
+* **Hora de publicação:** 07:13 dos Açores, disparada pelo [cron-job.org](https://cron-job.org) (ver *Agendamento externo*).
+* **Reserva:** cron do GitHub às 07:43 e 10:43 (`timezone: 'Atlantic/Azores'`). O scheduler do GitHub não tem SLA e costuma arrancar horas depois; só publica se o dia ainda não tiver sido publicado.
 * **Disparo manual:** *Run workflow*, com a opção **pareamento**.
-* **Limites:** `timeout-minutes: 30`, e `concurrency` impede duas execuções em paralelo.
+* **Limites:** `timeout-minutes: 10`, e `concurrency` impede duas execuções em paralelo.
 
 | # | Passo | O que faz |
 | :--- | :--- | :--- |
@@ -91,12 +92,25 @@ Ficheiro: `.github/workflows/meditacao_diaria.yml`.
 
 Uma sessão revogada nunca é guardada por cima da última sessão boa.
 
+### Agendamento externo — cron-job.org
+
+Dois jobs, ambos `POST`, com fuso `Atlantic/Azores` e corpo `{"ref":"main"}`:
+
+| Job | Hora | URL |
+| :--- | :--- | :--- |
+| Meditação diária | 07:13 | `https://api.github.com/repos/IASD-AH/meditacao_iasdah/actions/workflows/meditacao_diaria.yml/dispatches` |
+| Versículo diário | 08:05 | `https://api.github.com/repos/IASD-AH/meditacao_iasdah/actions/workflows/versiculo_diario.yml/dispatches` |
+
+* **Cabeçalhos:** `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `Content-Type: application/json`.
+* **Token:** *fine-grained*, limitado a este repositório, só com **Actions: Read and write**. Guarde-o apenas no cron-job.org e renove-o antes de expirar.
+* **Respostas:** 200/204 = aceite; 401 = token inválido ou expirado; 422 = corpo errado ou workflow desativado.
+
 ### Uma publicação por dia
 
 * Cada canal (Telegram, WhatsApp) recebe as meditações e o versículo **no máximo uma vez por dia** (data de Lisboa), seja a execução agendada, manual ou repetida (*Re-run*).
 * Assim que a primeira mensagem sai, o workflow guarda o artefacto `publicado-<conteudo>-<canal>-<AAAA-MM-DD>` (3 dias). A execução seguinte consulta-o e salta o que já foi publicado.
 * Se só um canal falhou por completo (ex.: login no WhatsApp), basta repetir o workflow: só esse canal é publicado. Se um canal recebeu apenas parte das mensagens, conta como publicado e não é repetido.
-* As execuções **agendadas pelo GitHub** só publicam dentro de uma janela: meditações das 07:13 às 21:00 (Açores), versículo das 14:00 às 22:00 (Lisboa). Fora dela terminam sem publicar, para que um arranque atrasado não ocupe o lugar da publicação à hora certa. Execuções manuais e pela API não têm este limite.
+* As execuções **agendadas pelo GitHub** só publicam dentro de uma janela: meditações das 07:13 às 21:00 (Açores), versículo das 08:00 às 21:00 (Açores). Fora dela terminam sem publicar, para que um arranque atrasado não ocupe o lugar da publicação à hora certa. Execuções manuais e pela API não têm este limite.
 * Se a consulta ao GitHub falhar, nada é publicado e o administrador recebe um alerta.
 * O **pareamento** e os testes manuais do versículo no chat do administrador não são limitados.
 * Para forçar uma repetição, apague o artefacto do dia na página da execução que o criou.
@@ -104,8 +118,8 @@ Uma sessão revogada nunca é guardada por cima da última sessão boa.
 ### Versículo diário — `.github/workflows/versiculo_diario.yml`
 
 * **Lançamento oficial: 01-01-2027** (`VERSICULOS_DATA_INICIO`), com o versículo n.º 1.
-* **Fase de teste (até ao lançamento):** o workflow das meditações envia o versículo do dia **só para o chat pessoal do administrador** (passo *Versículo diário (teste…)*, que nunca falha o job). O workflow das 14:00 não publica nada; corrido à mão, também envia só para o administrador.
-* **Agendamento (depois do lançamento):** 14:00 de Lisboa. O cron é em UTC e Portugal muda de hora, por isso há dois crons (13:00 e 14:00 UTC); o job `horario` deixa passar só o que corresponde às 14:00 de Lisboa nesse dia. Também aqui o GitHub pode atrasar o arranque.
+* **Fase de teste (até ao lançamento):** o workflow das meditações envia o versículo do dia **só para o chat pessoal do administrador** (passo *Versículo diário (teste…)*, que nunca falha o job). O cron do workflow do versículo não publica nada; corrido à mão ou pelo cron-job.org, envia só para o administrador.
+* **Agendamento (depois do lançamento):** 08:05 dos Açores, disparado pelo cron-job.org. Reserva: cron do GitHub às 08:35 e 11:35 dos Açores.
 * **Escolha:** índice = (dias desde `VERSICULOS_DATA_INICIO`, data de Lisboa) mod 1826. O ciclo recomeça sozinho ao fim de 5 anos.
 * **Envio:** `versiculo_diario.py` publica no canal Telegram e escreve `whatsapp_msg.txt`; `send_whatsapp.js` envia-o ao grupo com `WHATSAPP_MOTIVACAO=0` (sem a mensagem de motivação da manhã).
 * **Segunda publicação, imagem:** logo a seguir ao texto, uma imagem 1080×1350 px (formato 4:5 do feed do Instagram, mostrado inteiro no Facebook) só com o versículo, a referência e a versão, sem hashtags, pronta a partilhar. Telegram via `sendPhoto`; WhatsApp via `WHATSAPP_IMAGEM`. Na fase de teste vai, com o texto, só para o chat do administrador. Uma falha na imagem nunca impede o texto e gera um alerta.

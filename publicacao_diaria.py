@@ -34,7 +34,7 @@ CANAIS = ("telegram", "whatsapp")
 # Início (inclusive) e fim (exclusive), na hora local indicada.
 JANELAS = {
     "meditacao": (ZoneInfo("Atlantic/Azores"), datetime.time(7, 13), datetime.time(21, 0)),
-    "versiculo": (FUSO, datetime.time(14, 0), datetime.time(22, 0)),
+    "versiculo": (ZoneInfo("Atlantic/Azores"), datetime.time(8, 0), datetime.time(21, 0)),
 }
 MAX_TENTATIVAS = 3
 ESPERA_ENTRE_TENTATIVAS_S = 5
