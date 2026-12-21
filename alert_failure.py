@@ -16,7 +16,12 @@ def send_telegram_alert():
     run_url = os.getenv('RUN_URL', '')
     # SESSAO_FRESCA=1: o login no WhatsApp funcionou nesta execução (a sessão
     # foi guardada); a falha foi no envio, não na sessão.
-    if os.getenv('SESSAO_FRESCA') == '1':
+    if os.getenv('VERIFICACAO_FALHOU') == '1':
+        causa = (
+            "Não foi possível confirmar no GitHub se já houve publicação hoje. "
+            "Para evitar repetições, nada foi publicado. Volte a correr o workflow."
+        )
+    elif os.getenv('SESSAO_FRESCA') == '1':
         causa = (
             "O login no WhatsApp funcionou e a sessão foi guardada, "
             "mas a publicação falhou. Não é preciso novo QR Code."

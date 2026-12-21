@@ -7,6 +7,8 @@ import warnings
 from urllib3.exceptions import InsecureRequestWarning
 from urllib.parse import urljoin
 
+from publicacao_diaria import marcar_publicado, telegram_ja_publicado
+
 # --- CONFIGURAÇÕES ---
 MAX_RETRIES = 3
 RETRY_DELAY_SECONDS = 20
@@ -289,15 +291,21 @@ if __name__ == "__main__":
 
             # --- ENVIO TELEGRAM ---
             last_send_error = ""
-            for attempt in range(1, MAX_RETRIES + 1):
-                print("Tentativa de envio para o Telegram nº " + str(attempt) + "/" + str(MAX_RETRIES) + " para '" + title + "'...")
-                success, error = send_telegram_message(telegram_content, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, telegram_preview_url)
-                if success:
-                    telegram_ok = True
-                    break
-                last_send_error = error
-                print("Falha no envio Telegram: " + error + ". A aguardar " + str(RETRY_DELAY_SECONDS) + "s para tentar de novo.")
-                time.sleep(RETRY_DELAY_SECONDS)
+            if telegram_ja_publicado():
+                # Repetição só para o WhatsApp: o canal já recebeu a publicação de hoje.
+                print("Telegram já publicado hoje; '" + title + "' não é reenviada.")
+                telegram_ok = True
+            else:
+                for attempt in range(1, MAX_RETRIES + 1):
+                    print("Tentativa de envio para o Telegram nº " + str(attempt) + "/" + str(MAX_RETRIES) + " para '" + title + "'...")
+                    success, error = send_telegram_message(telegram_content, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, telegram_preview_url)
+                    if success:
+                        telegram_ok = True
+                        marcar_publicado("telegram")
+                        break
+                    last_send_error = error
+                    print("Falha no envio Telegram: " + error + ". A aguardar " + str(RETRY_DELAY_SECONDS) + "s para tentar de novo.")
+                    time.sleep(RETRY_DELAY_SECONDS)
 
             if not telegram_ok:
                 print("ERRO FINAL: Envio para o Telegram para '" + title + "' falhou.")

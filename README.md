@@ -31,6 +31,7 @@ Corre inteiramente no **GitHub Actions**, sem servidor próprio. O WhatsApp é c
 | `meditacao_iasdah.py` | Python | Scraping das 3 meditações, publicação no Telegram, criação do payload do WhatsApp (`whatsapp_msg.txt`) e alerta único de falhas parciais. |
 | `send_whatsapp.js` | Node.js | Login no WhatsApp Web (tentativas, diagnóstico, pareamento), envio das meditações com miniatura e mensagem de motivação. |
 | `session_manager.py` | Python | Gestão da sessão do WhatsApp no CI: `restore`, `recuperar`, `health`, `clean`, `compress`, `clear`. |
+| `publicacao_diaria.py` | Python | Impede repetições: verifica, por canal, se a publicação de hoje já saiu. |
 | `alert_failure.py` | Python | Alerta no Telegram pessoal quando um passo do workflow falha. Distingue falha de login de falha de envio. |
 | `.github/workflows/meditacao_diaria.yml` | YAML | Orquestração diária: sessão, dependências, publicação, alertas e gravação da sessão. |
 | `versiculo_diario.py` | Python | Versículo do dia (14:00 de Lisboa): escolhe-o de `dados/versiculos_iasd_ara_5anos.json`, publica no Telegram e cria o payload do WhatsApp. |
@@ -90,12 +91,21 @@ Ficheiro: `.github/workflows/meditacao_diaria.yml`.
 
 Uma sessão revogada nunca é guardada por cima da última sessão boa.
 
+### Uma publicação por dia
+
+* Cada canal (Telegram, WhatsApp) recebe as meditações e o versículo **no máximo uma vez por dia** (data de Lisboa), seja a execução agendada, manual ou repetida (*Re-run*).
+* Assim que a primeira mensagem sai, o workflow guarda o artefacto `publicado-<conteudo>-<canal>-<AAAA-MM-DD>` (3 dias). A execução seguinte consulta-o e salta o que já foi publicado.
+* Se só um canal falhou por completo (ex.: login no WhatsApp), basta repetir o workflow: só esse canal é publicado. Se um canal recebeu apenas parte das mensagens, conta como publicado e não é repetido.
+* Se a consulta ao GitHub falhar, nada é publicado e o administrador recebe um alerta.
+* O **pareamento** e os testes manuais do versículo no chat do administrador não são limitados.
+* Para forçar uma repetição, apague o artefacto do dia na página da execução que o criou.
+
 ### Versículo diário — `.github/workflows/versiculo_diario.yml`
 
 * **Lançamento oficial: 01-01-2027** (`VERSICULOS_DATA_INICIO`), com o versículo n.º 1.
 * **Fase de teste (até ao lançamento):** o workflow das meditações envia o versículo do dia **só para o chat pessoal do administrador** (passo *Versículo diário (teste…)*, que nunca falha o job). O workflow das 14:00 não publica nada; corrido à mão, também envia só para o administrador.
 * **Agendamento (depois do lançamento):** 14:00 de Lisboa. O cron é em UTC e Portugal muda de hora, por isso há dois crons (13:00 e 14:00 UTC); o job `horario` deixa passar só o que corresponde às 14:00 de Lisboa nesse dia. Também aqui o GitHub pode atrasar o arranque.
-* **Escolha:** índice = (dias desde `VERSICULOS_DATA_INICIO`, data de Lisboa) mod 1826. Sem estado: re-execuções no mesmo dia repetem o versículo; o ciclo recomeça sozinho ao fim de 5 anos.
+* **Escolha:** índice = (dias desde `VERSICULOS_DATA_INICIO`, data de Lisboa) mod 1826. O ciclo recomeça sozinho ao fim de 5 anos.
 * **Envio:** `versiculo_diario.py` publica no canal Telegram e escreve `whatsapp_msg.txt`; `send_whatsapp.js` envia-o ao grupo com `WHATSAPP_MOTIVACAO=0` (sem a mensagem de motivação da manhã).
 * **Segunda publicação, imagem:** logo a seguir ao texto, uma imagem 1080×1350 px (formato 4:5 do feed do Instagram, mostrado inteiro no Facebook) só com o versículo, a referência e a versão, sem hashtags, pronta a partilhar. Telegram via `sendPhoto`; WhatsApp via `WHATSAPP_IMAGEM`. Na fase de teste vai, com o texto, só para o chat do administrador. Uma falha na imagem nunca impede o texto e gera um alerta.
 * **Sessão:** restaura e guarda o mesmo artefacto `whatsapp-session`. Usa o mesmo grupo de `concurrency` das meditações, por isso os dois workflows nunca correm em simultâneo. O pareamento continua a ser feito no workflow das meditações.
